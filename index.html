@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MDA Shift Tracker</title>
+    <style>
+        body { font-family: Arial, sans-serif; background-color: #f4f4f9; padding: 20px; }
+        .container { max-width: 600px; margin: auto; background: white; padding: 20px; border-radius: 8px; box-shadow: 0 4px 8px rgba(0,0,0,0.1); border-top: 5px solid #d32f2f; }
+        h2 { color: #d32f2f; }
+        input, select, button { width: 100%; padding: 10px; margin: 10px 0; border: 1px solid #ccc; border-radius: 4px; box-sizing: border-box; }
+        button { background-color: #d32f2f; color: white; border: none; font-weight: bold; cursor: pointer; }
+        button:hover { background-color: #b71c1c; }
+        button.secondary { background-color: #546e7a; }
+        button.secondary:hover { background-color: #37474f; }
+        .shift-card { border: 1px solid #ddd; padding: 15px; margin-top: 15px; border-radius: 5px; background-color: #fafafa; border-left: 4px solid #d32f2f; }
+        .stats-box { background-color: #e3f2fd; padding: 15px; border-radius: 5px; margin-bottom: 20px; text-align: center; border: 1px solid #90caf9; }
+        .stats-box span { font-size: 24px; font-weight: bold; color: #1565c0; display: block; margin-top: 5px; }
+        .hidden { display: none !important; }
+        .auth-tabs { display: flex; gap: 8px; margin-bottom: 16px; }
+        .auth-tabs button { flex: 1; margin: 0; }
+        .auth-tabs button.active { background-color: #b71c1c; }
+        .error-msg { color: #c62828; font-size: 0.9rem; margin: 8px 0; min-height: 1.2em; }
+        .user-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid #eee; }
+        .user-bar span { color: #333; }
+        label { display: block; margin-top: 8px; font-size: 0.9rem; color: #555; }
+    </style>
+</head>
+<body>
+
+<div class="container" id="authContainer">
+    <h2>MDA Shift Tracker</h2>
+    <p style="color:#555;">Sign in or create an account to manage your shifts.</p>
+
+    <div class="auth-tabs">
+        <button type="button" id="tabLogin" class="active">Sign in</button>
+        <button type="button" id="tabSignup">Sign up</button>
+    </div>
+
+    <div id="authError" class="error-msg"></div>
+
+    <form id="loginForm">
+        <label>Email</label>
+        <input type="email" id="loginEmail" autocomplete="email" required>
+        <label>Password</label>
+        <input type="password" id="loginPassword" autocomplete="current-password" required>
+        <button type="submit">Sign in</button>
+    </form>
+
+    <form id="signupForm" class="hidden">
+        <label>Email</label>
+        <input type="email" id="signupEmail" autocomplete="email" required>
+        <label>Password (min 6 characters)</label>
+        <input type="password" id="signupPassword" autocomplete="new-password" required minlength="6">
+        <label>Confirm password</label>
+        <input type="password" id="signupPassword2" autocomplete="new-password" required minlength="6">
+        <button type="submit">Create account</button>
+    </form>
+</div>
+
+<div class="container hidden" id="appContainer">
+    <div class="user-bar">
+        <span id="userEmail"></span>
+        <button type="button" class="secondary" id="logoutBtn">Log out</button>
+    </div>
+
+    <h2>📊 Monthly Statistics</h2>
+    <div class="stats-box">
+        Total Hours: <span id="totalHours">0.00</span>
+        Total Earned: <span id="totalEarned">₪0.00</span>
+    </div>
+
+    <h2>🚑 Add New Shift</h2>
+    <form id="shiftForm">
+        <label>Start Time:</label>
+        <input type="datetime-local" id="startTime" required>
+
+        <label>End Time:</label>
+        <input type="datetime-local" id="endTime" required>
+
+        <select id="station">
+            <option value="Ashdod Central">Ashdod Central</option>
+            <option value="Ashdod North">Ashdod North</option>
+        </select>
+
+        <select id="ambulanceType">
+            <option value="Standard">Lavan (Standard)</option>
+            <option value="MICU">Natan (MICU)</option>
+        </select>
+
+        <input type="text" id="volunteerName" placeholder="Your Name" required>
+
+        <button type="submit">Log Shift</button>
+    </form>
+
+    <h2>📅 Logged Shifts</h2>
+    <div id="shiftsList"></div>
+</div>
+
+<script>
+    const API = 'http://localhost:3000';
+    const TOKEN_KEY = 'mda_token';
+    const EMAIL_KEY = 'mda_email';
+
+    function getToken() {
+        return localStorage.getItem(TOKEN_KEY);
+    }
+
+    function authHeaders() {
+        const t = getToken();
+        const h = { 'Content-Type': 'application/json' };
+        if (t) h['Authorization'] = 'Bearer ' + t;
+        return h;
+    }
+
+    function showAuth() {
+        document.getElementById('authContainer').classList.remove('hidden');
+        document.getElementById('appContainer').classList.add('hidden');
+    }
+
+    function showApp(email) {
+        document.getElementById('authContainer').classList.add('hidden');
+        document.getElementById('appContainer').classList.remove('hidden');
+        document.getElementById('userEmail').textContent = email || '';
+    }
+
+    function setAuthError(msg) {
+        document.getElementById('authError').textContent = msg || '';
+    }
+
+    // Tabs
+    document.getElementById('tabLogin').addEventListener('click', () => {
+        document.getElementById('tabLogin').classList.add('active');
+        document.getElementById('tabSignup').classList.remove('active');
+        document.getElementById('loginForm').classList.remove('hidden');
+        document.getElementById('signupForm').classList.add('hidden');
+        setAuthError('');
+    });
+    document.getElementById('tabSignup').addEventListener('click', () => {
+        document.getElementById('tabSignup').classList.add('active');
+        document.getElementById('tabLogin').classList.remove('active');
+        document.getElementById('signupForm').classList.remove('hidden');
+        document.getElementById('loginForm').classList.add('hidden');
+        setAuthError('');
+    });
+
+    document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setAuthError('');
+        const email = document.getElementById('loginEmail').value.trim();
+        const password = document.getElementById('loginPassword').value;
+        const res = await fetch(API + '/api/auth/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            setAuthError(data.error || 'Sign in failed.');
+            return;
+        }
+        localStorage.setItem(TOKEN_KEY, data.token);
+        if (data.user && data.user.email) localStorage.setItem(EMAIL_KEY, data.user.email);
+        showApp(data.user && data.user.email);
+        loadData();
+    });
+
+    document.getElementById('signupForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        setAuthError('');
+        const email = document.getElementById('signupEmail').value.trim();
+        const password = document.getElementById('signupPassword').value;
+        const password2 = document.getElementById('signupPassword2').value;
+        if (password !== password2) {
+            setAuthError('Passwords do not match.');
+            return;
+        }
+        const res = await fetch(API + '/api/auth/register', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ email, password }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+            setAuthError(data.error || 'Could not create account.');
+            return;
+        }
+        localStorage.setItem(TOKEN_KEY, data.token);
+        if (data.user && data.user.email) localStorage.setItem(EMAIL_KEY, data.user.email);
+        showApp(data.user && data.user.email);
+        loadData();
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', () => {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(EMAIL_KEY);
+        showAuth();
+        setAuthError('');
+    });
+
+    async function loadData() {
+        const statsRes = await fetch(API + '/api/stats', { headers: authHeaders() });
+        if (statsRes.status === 401) {
+            localStorage.removeItem(TOKEN_KEY);
+            showAuth();
+            setAuthError('Session expired. Please sign in again.');
+            return;
+        }
+        const stats = await statsRes.json();
+        document.getElementById('totalHours').innerText = stats.totalHours;
+        document.getElementById('totalEarned').innerText = '₪' + stats.totalEarned;
+
+        const shiftsRes = await fetch(API + '/api/shifts', { headers: authHeaders() });
+        if (shiftsRes.status === 401) {
+            localStorage.removeItem(TOKEN_KEY);
+            showAuth();
+            return;
+        }
+        const shifts = await shiftsRes.json();
+
+        const list = document.getElementById('shiftsList');
+        list.innerHTML = '';
+
+        shifts.forEach(shift => {
+            const start = new Date(shift.startTime).toLocaleString();
+            const end = new Date(shift.endTime).toLocaleTimeString();
+            const hw = shift.hoursWorked || 0;
+            const isWeekend = hw > 0 && (shift.earned / hw) > 35;
+            const weekendTag = isWeekend ? '<strong style="color:red;">(Shabbat 150%)</strong>' : '';
+
+            list.innerHTML += `
+                <div class="shift-card">
+                    <strong>${start} to ${end}</strong> ${weekendTag}<br>
+                    ${shift.station} - ${shift.ambulanceType === 'MICU' ? 'Natan' : 'Lavan'}<br>
+                    Hours: ${shift.hoursWorked.toFixed(2)} | Earned: ₪${shift.earned.toFixed(2)}
+                </div>
+            `;
+        });
+    }
+
+    document.getElementById('shiftForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+
+        const newShift = {
+            startTime: document.getElementById('startTime').value,
+            endTime: document.getElementById('endTime').value,
+            station: document.getElementById('station').value,
+            ambulanceType: document.getElementById('ambulanceType').value,
+            volunteerName: document.getElementById('volunteerName').value
+        };
+
+        const res = await fetch(API + '/api/shifts', {
+            method: 'POST',
+            headers: authHeaders(),
+            body: JSON.stringify(newShift)
+        });
+
+        if (res.status === 401) {
+            localStorage.removeItem(TOKEN_KEY);
+            showAuth();
+            setAuthError('Please sign in again.');
+            return;
+        }
+
+        loadData();
+    });
+
+    // Boot: token → main app
+    (function init() {
+        const t = getToken();
+        if (t) {
+            showApp(localStorage.getItem(EMAIL_KEY) || '');
+            loadData();
+        } else {
+            showAuth();
+        }
+    })();
+</script>
+
+</body>
+</html>
